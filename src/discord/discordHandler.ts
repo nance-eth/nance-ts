@@ -1,7 +1,8 @@
 /* eslint-disable max-lines */
 import {
   Client as DiscordClient,
-  Collection,
+  DiscordAPIError,
+  RESTJSONErrorCodes,
   User,
   GatewayIntentBits,
   Message,
@@ -39,7 +40,6 @@ export class DiscordHandler {
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.GuildMessageReactions,
-        GatewayIntentBits.GuildMembers,
       ]
     });
     this.discord.login(process.env[this.config.discord.API_KEY]).then(async () => {
@@ -296,32 +296,35 @@ export class DiscordHandler {
     messageObj: Message,
     emoji: string
   ): Promise<{ verified: string[], unverified: string[] }> {
-    // https://stackoverflow.com/questions/64241315/is-there-a-way-to-get-reactions-on-an-old-message-in-discordjs/64242640#64242640
     const pollReactionsCollection = messageObj.reactions.cache.get(emoji);
-    let users: string[] = [];
+    const verified: string[] = [];
     const unverified: string[] = [];
     const { verifyRole } = this.config.discord.poll;
     if (pollReactionsCollection !== undefined) {
-      users = await pollReactionsCollection.users.fetch()
-        .then((results: Collection<string, User>) => {
-          return results.filter((user): boolean => {
-            if (!verifyRole) return !user.bot;
-            const member = messageObj?.guild?.members.cache.get(user.id);
-            if (!member) return false;
-            const hasRole = member.roles.cache.has(verifyRole);
-            if (!hasRole && !user.bot) unverified.push(this.memberTagOrName(user));
-            return !user.bot && hasRole;
-          }).map((user) => { return this.memberTagOrName(user); });
-        });
+      const reactions = await pollReactionsCollection.users.fetch();
+      await Promise.all(reactions.filter((user) => !user.bot).map(async (user) => {
+        if (verifyRole) {
+          try {
+            const member = await messageObj.guild?.members.fetch({ user: user.id, force: true });
+            if (!member) return;
+            if (!member.roles.cache.has(verifyRole)) {
+              unverified.push(this.memberTagOrName(user));
+              return;
+            }
+          } catch (error) {
+            if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownMember) return;
+            throw error;
+          }
+        }
+        verified.push(this.memberTagOrName(user));
+      }));
     }
-    return { verified: users, unverified };
+    return { verified, unverified };
   }
 
   async getPollVoters(messageId: string): Promise<PollResults> {
     try {
       const messageObj = await this.getAlertChannel().messages.fetch(messageId);
-      // fetch guild members once before processing reactions
-      await this.discord.guilds.cache.get(this.config.discord.guildId)?.members.fetch();
       const yesVoteUserList = await this.getUserReactions(
         messageObj,
         EMOJI.YES

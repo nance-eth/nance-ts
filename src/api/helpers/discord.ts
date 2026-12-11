@@ -20,7 +20,6 @@ export const discordInitInteractionManager = async () => {
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
         GatewayIntentBits.GuildMessageReactions,
-        GatewayIntentBits.GuildMembers,
       ]
     });
     await discord.login(process.env.DISCORD_KEY_NANCE).then(() => {
