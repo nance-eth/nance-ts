@@ -272,7 +272,7 @@ export class DiscordHandler {
       }).map((me) => { return me.delete(); });
       await Promise.all(deletePromises);
       try {
-        channel.send({ embeds: [message], files: attachments, flags: [SILENT_FLAG] });
+        await channel.send({ embeds: [message], files: attachments, flags: [SILENT_FLAG] });
         return channel;
       } catch (e) {
         logger.error(`Could not send daily update to ${channel.name} for ${this.config.name}`);
